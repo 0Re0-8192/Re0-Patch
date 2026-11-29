@@ -23,8 +23,8 @@ import java.nio.charset.StandardCharsets;
  * <p>
  * Files are in the app's external files directory, {@code Android/data/<package>/files/karukan}:
  * <pre>
- * models/small/jinen-v2-small-Q8_0.gguf + tokenizer.json   (main model)
- * models/xsmall/jinen-v2-xsmall-Q8_0.gguf + tokenizer.json (light model)
+ * models/small/jinen-v2-small-karukan-r17-Q8_0.gguf + tokenizer.json   (main model)
+ * models/xsmall/jinen-v2-xsmall-karukan-r17x-Q8_0.gguf + tokenizer.json (light model)
  * data/dict.bin                                            (system dictionary, optional)
  * config/config.toml                                       (written on the first run)
  * dump.flag                                                (create to log every command to logcat)
@@ -340,11 +340,9 @@ public final class KarukanHook {
                 base = context.getFilesDir();
             }
             root = new File(base, "karukan");
-            File small = new File(root, KarukanDownload.SMALL_PATH);
-            if (!small.isFile()) {
-                small = new File(root, KarukanDownload.LEGACY_SMALL_PATH); // pushed by adb, or an earlier release
-            }
-            File xsmall = new File(root, "models/xsmall/jinen-v2-xsmall-Q8_0.gguf");
+            // an earlier release's models (or adb-pushed ones) until the current ones are in place
+            File small = present(root, KarukanDownload.SMALL_PATH, KarukanDownload.LEGACY_SMALL_PATHS);
+            File xsmall = present(root, KarukanDownload.XSMALL_PATH, KarukanDownload.LEGACY_XSMALL_PATHS);
             if (!KarukanDownload.complete(root)) {
                 // fetch what is missing (Mozc answers meanwhile), then set up again
                 KarukanDownload.start(context, root, KarukanHook::retrySetUp);
@@ -422,6 +420,21 @@ public final class KarukanHook {
                 state = 0;
             }
         }
+    }
+
+    /** {@code current} under {@code root} if it is there, else the first of {@code legacy} that is (else {@code current}). */
+    private static File present(File root, String current, String[] legacy) {
+        File f = new File(root, current);
+        if (f.isFile()) {
+            return f;
+        }
+        for (String path : legacy) {
+            File old = new File(root, path);
+            if (old.isFile()) {
+                return old;
+            }
+        }
+        return f;
     }
 
     private static void writeConfig(File toml, File small, File xsmall) throws Exception {

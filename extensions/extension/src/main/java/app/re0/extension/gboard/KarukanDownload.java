@@ -40,21 +40,31 @@ final class KarukanDownload {
         }
     }
 
-    private static final String SMALL = "https://huggingface.co/OReOOreoaaaa/jinen-v2-small-karukan.gguf/resolve/c02dc9bdd408b3b33491428ab9d3c211929f8c67/";
-    private static final String XSMALL = "https://huggingface.co/togatogah/jinen-v2-xsmall.gguf/resolve/3910fd01bf4ba86eca89617f18db9b0c1c5b2283/";
+    private static final String SMALL = "https://huggingface.co/OReOOreoaaaa/jinen-v2-small-karukan.gguf/resolve/ba6ef6d3b715c48a7f0346050a6b2a3d288686de/";
+    private static final String XSMALL = "https://huggingface.co/OReOOreoaaaa/jinen-v2-xsmall-karukan.gguf/resolve/84248a21f99117797722daf4a0d6c98855ad3443/";
 
-    /** The main model's file; its name carries the release, so a new release is fetched next to an old one. */
-    static final String SMALL_PATH = "models/small/jinen-v2-small-karukan-r9b-Q8_0.gguf";
-    /** What adb-pushed installs and earlier releases used; deleted once {@link #SMALL_PATH} is in place. */
-    static final String LEGACY_SMALL_PATH = "models/small/jinen-v2-small-Q8_0.gguf";
+    /** The models' files; a name carries the release, so a new release is fetched next to an old one. */
+    static final String SMALL_PATH = "models/small/jinen-v2-small-karukan-r17-Q8_0.gguf";
+    static final String XSMALL_PATH = "models/xsmall/jinen-v2-xsmall-karukan-r17x-Q8_0.gguf";
+    /**
+     * What earlier releases (and adb-pushed installs) used, newest first: the models in use until
+     * the current ones are in place, then deleted.
+     */
+    static final String[] LEGACY_SMALL_PATHS = {
+            "models/small/jinen-v2-small-karukan-r9b-Q8_0.gguf",
+            "models/small/jinen-v2-small-Q8_0.gguf",
+    };
+    static final String[] LEGACY_XSMALL_PATHS = {
+            "models/xsmall/jinen-v2-xsmall-Q8_0.gguf",
+    };
 
     private static final Item[] ITEMS = {
-            new Item(SMALL_PATH, SMALL + "jinen-v2-small-karukan-r9b-Q8_0.gguf",
-                    "0ec64db059dde94e9f56803bda2593c8e1922d9e89ac255d585ee1af9beac60a", false),
+            new Item(SMALL_PATH, SMALL + "jinen-v2-small-karukan-r17-Q8_0.gguf",
+                    "f76b47924fca645505cddc261bc8cc3a9fae0eea622053d6ab4702bc9625dec9", false),
             new Item("models/small/tokenizer.json", SMALL + "tokenizer.json",
                     "477c91a788bf97e7ed993a4441cfb2c4d60033e505ade17d6c367bc09ed6e6ba", false),
-            new Item("models/xsmall/jinen-v2-xsmall-Q8_0.gguf", XSMALL + "jinen-v2-xsmall-Q8_0.gguf",
-                    "bc75a02512bdbb2a4786fec281a57d4d58ac3c2f118c3a29c2a9b41f2a4898b7", false),
+            new Item(XSMALL_PATH, XSMALL + "jinen-v2-xsmall-karukan-r17x-Q8_0.gguf",
+                    "d792afee4ebf0ec8c26c53a2092c0f4799a932c498535a7a2ef0614fdda3e90e", false),
             new Item("models/xsmall/tokenizer.json", XSMALL + "tokenizer.json",
                     "477c91a788bf97e7ed993a4441cfb2c4d60033e505ade17d6c367bc09ed6e6ba", false),
             new Item("data/dict.bin", "https://github.com/togatoga/karukan/releases/download/v0.1.0/dict.tgz",
@@ -91,8 +101,14 @@ final class KarukanDownload {
                         for (Item item : ITEMS) {
                             fetch(root, item);
                         }
-                        //noinspection ResultOfMethodCallIgnored
-                        new File(root, LEGACY_SMALL_PATH).delete();
+                        for (String legacy : LEGACY_SMALL_PATHS) {
+                            //noinspection ResultOfMethodCallIgnored
+                            new File(root, legacy).delete();
+                        }
+                        for (String legacy : LEGACY_XSMALL_PATHS) {
+                            //noinspection ResultOfMethodCallIgnored
+                            new File(root, legacy).delete();
+                        }
                         Log.i(TAG, "models and dictionary are in place");
                         done.run();
                         KarukanNotice.show(KarukanNotice.READY);
