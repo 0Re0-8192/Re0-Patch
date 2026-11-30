@@ -23,8 +23,8 @@ import java.nio.charset.StandardCharsets;
  * <p>
  * Files are in the app's external files directory, {@code Android/data/<package>/files/karukan}:
  * <pre>
- * models/small/jinen-v2-small-karukan-r17-Q8_0.gguf + tokenizer.json   (main model)
- * models/xsmall/jinen-v2-xsmall-karukan-r17x-Q8_0.gguf + tokenizer.json (light model)
+ * models/small/jinen-v2-small-karukan-r18-Q8_0.gguf + tokenizer.json   (main model)
+ * models/xsmall/jinen-v2-xsmall-karukan-r18x-Q8_0.gguf + tokenizer.json (light model)
  * data/dict.bin                                            (system dictionary, optional)
  * config/config.toml                                       (written on the first run)
  * dump.flag                                                (create to log every command to logcat)

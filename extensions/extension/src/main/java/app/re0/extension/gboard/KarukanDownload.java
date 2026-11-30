@@ -40,31 +40,33 @@ final class KarukanDownload {
         }
     }
 
-    private static final String SMALL = "https://huggingface.co/OReOOreoaaaa/jinen-v2-small-karukan.gguf/resolve/ba6ef6d3b715c48a7f0346050a6b2a3d288686de/";
-    private static final String XSMALL = "https://huggingface.co/OReOOreoaaaa/jinen-v2-xsmall-karukan.gguf/resolve/84248a21f99117797722daf4a0d6c98855ad3443/";
+    private static final String SMALL = "https://huggingface.co/OReOOreoaaaa/jinen-v2-small-karukan.gguf/resolve/21d1ae9183e42bc5dc8e4e4c5935853036ead48b/";
+    private static final String XSMALL = "https://huggingface.co/OReOOreoaaaa/jinen-v2-xsmall-karukan.gguf/resolve/a4b8f49082201cdc863a2c7e2cc11958d0fe11f1/";
 
     /** The models' files; a name carries the release, so a new release is fetched next to an old one. */
-    static final String SMALL_PATH = "models/small/jinen-v2-small-karukan-r17-Q8_0.gguf";
-    static final String XSMALL_PATH = "models/xsmall/jinen-v2-xsmall-karukan-r17x-Q8_0.gguf";
+    static final String SMALL_PATH = "models/small/jinen-v2-small-karukan-r18-Q8_0.gguf";
+    static final String XSMALL_PATH = "models/xsmall/jinen-v2-xsmall-karukan-r18x-Q8_0.gguf";
     /**
      * What earlier releases (and adb-pushed installs) used, newest first: the models in use until
      * the current ones are in place, then deleted.
      */
     static final String[] LEGACY_SMALL_PATHS = {
+            "models/small/jinen-v2-small-karukan-r17-Q8_0.gguf",
             "models/small/jinen-v2-small-karukan-r9b-Q8_0.gguf",
             "models/small/jinen-v2-small-Q8_0.gguf",
     };
     static final String[] LEGACY_XSMALL_PATHS = {
+            "models/xsmall/jinen-v2-xsmall-karukan-r17x-Q8_0.gguf",
             "models/xsmall/jinen-v2-xsmall-Q8_0.gguf",
     };
 
     private static final Item[] ITEMS = {
-            new Item(SMALL_PATH, SMALL + "jinen-v2-small-karukan-r17-Q8_0.gguf",
-                    "f76b47924fca645505cddc261bc8cc3a9fae0eea622053d6ab4702bc9625dec9", false),
+            new Item(SMALL_PATH, SMALL + "jinen-v2-small-karukan-r18-Q8_0.gguf",
+                    "63905c14fa907dd0ea91460135cb19825c31bd3a6ccd539f26dcc919e6ff73aa", false),
             new Item("models/small/tokenizer.json", SMALL + "tokenizer.json",
                     "477c91a788bf97e7ed993a4441cfb2c4d60033e505ade17d6c367bc09ed6e6ba", false),
-            new Item(XSMALL_PATH, XSMALL + "jinen-v2-xsmall-karukan-r17x-Q8_0.gguf",
-                    "d792afee4ebf0ec8c26c53a2092c0f4799a932c498535a7a2ef0614fdda3e90e", false),
+            new Item(XSMALL_PATH, XSMALL + "jinen-v2-xsmall-karukan-r18x-Q8_0.gguf",
+                    "40fbe930b79741dc4c76f5740f68b0d0b845a813269ed6d63de51f1ca476e63d", false),
             new Item("models/xsmall/tokenizer.json", XSMALL + "tokenizer.json",
                     "477c91a788bf97e7ed993a4441cfb2c4d60033e505ade17d6c367bc09ed6e6ba", false),
             new Item("data/dict.bin", "https://github.com/togatoga/karukan/releases/download/v0.1.0/dict.tgz",
