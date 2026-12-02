@@ -153,24 +153,32 @@ final class KarukanDownload {
         File part = new File(target.getPath() + ".part");
         download(item.url, part);
         File file = part;
-        if (item.tarGz) {
-            file = new File(target.getPath() + ".untar");
-            untarFirst(part, file);
-        }
-        String sha = sha256(file);
-        if (!sha.equals(item.sha256)) {
+        File untar = item.tarGz ? new File(target.getPath() + ".untar") : null;
+        try {
+            if (untar != null) {
+                file = untar;
+                untarFirst(part, file);
+            }
+            String sha = sha256(file);
+            if (!sha.equals(item.sha256)) {
+                //noinspection ResultOfMethodCallIgnored
+                part.delete();
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+                throw new IllegalStateException(item.path + ": sha256 " + sha + " is not " + item.sha256);
+            }
+            if (!file.renameTo(target)) {
+                throw new IllegalStateException("could not move " + file + " to " + target);
+            }
             //noinspection ResultOfMethodCallIgnored
             part.delete();
-            //noinspection ResultOfMethodCallIgnored
-            file.delete();
-            throw new IllegalStateException(item.path + ": sha256 " + sha + " is not " + item.sha256);
+            Log.i(TAG, "fetched " + item.path);
+        } finally {
+            if (untar != null && untar.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                untar.delete();
+            }
         }
-        if (!file.renameTo(target)) {
-            throw new IllegalStateException("could not move " + file + " to " + target);
-        }
-        //noinspection ResultOfMethodCallIgnored
-        part.delete();
-        Log.i(TAG, "fetched " + item.path);
     }
 
     /** Downloads to {@code part}, resuming what is already there. */

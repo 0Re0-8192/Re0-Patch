@@ -35,6 +35,7 @@ final class KarukanNotice {
 
     private static final long SHOWN_MS = 3500;
 
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Set<String> done = new HashSet<>();
     private static volatile String pending;
 
@@ -54,30 +55,31 @@ final class KarukanNotice {
 
     /** Draws the queued notice if the keyboard is up. Cheap when nothing is queued. */
     static void flush() {
-        String text = pending;
-        if (text == null) {
+        if (pending == null) {
             return;
         }
         InputMethodService ime = KarukanHook.service();
         if (ime == null) {
             return;
         }
-        new Handler(Looper.getMainLooper()).post(() -> {
+        MAIN.post(() -> {
             try {
                 Window window = ime.getWindow() != null ? ime.getWindow().getWindow() : null;
                 View decor = window != null ? window.getDecorView() : null;
                 if (!(decor instanceof FrameLayout) || !decor.isShown()) {
                     return;
                 }
+                final String toShow;
                 synchronized (done) {
                     if (pending == null || !done.add(pending)) {
                         pending = null;
                         return;
                     }
+                    toShow = pending;
                     pending = null;
                 }
                 FrameLayout frame = (FrameLayout) decor;
-                TextView pill = pill(frame.getContext(), text);
+                TextView pill = pill(frame.getContext(), toShow);
                 FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);

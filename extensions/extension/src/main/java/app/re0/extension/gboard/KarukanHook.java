@@ -2,6 +2,7 @@ package app.re0.extension.gboard;
 
 import android.content.Context;
 import android.inputmethodservice.InputMethodService;
+import android.os.SystemClock;
 import android.util.Log;
 import android.view.inputmethod.InputConnection;
 
@@ -40,11 +41,15 @@ import java.nio.charset.StandardCharsets;
 public final class KarukanHook {
     private static final String TAG = "GboardKarukan";
     private static final String MOZC_JNI = "com.google.android.apps.inputmethod.libs.mozc.session.MozcJni";
+    private static final long FLAG_POLL_MS = 5000L;
 
     /** 0: not tried yet, 1: running, -1: not available. */
     private static volatile int state; // read outside the lock; the download thread resets it
     private static Method mozcEval;
     private static File root;
+    private static volatile long flagsCheckedAt;
+    private static volatile boolean offFlag;
+    private static volatile boolean dumpFlag;
 
     /** The input method service, for the text before the cursor. Set when the service is created. */
     private static volatile InputMethodService service;
@@ -60,6 +65,21 @@ public final class KarukanHook {
         return service;
     }
 
+    private static void refreshFlags() {
+        File dir = root;
+        if (dir == null) {
+            return;
+        }
+        long now = SystemClock.elapsedRealtime();
+        long last = flagsCheckedAt;
+        if (last != 0 && now - last < FLAG_POLL_MS) {
+            return;
+        }
+        flagsCheckedAt = now == 0 ? 1L : now;
+        offFlag = new File(dir, "off.flag").exists();
+        dumpFlag = new File(dir, "dump.flag").exists();
+    }
+
     public static byte[] evalCommand(byte[] command) {
         KarukanNotice.flush();
         byte[] reply = null;
@@ -70,10 +90,13 @@ public final class KarukanHook {
                 }
             }
         }
-        if (state > 0 && !new File(root, "off.flag").exists()) {
+        if (state > 0) {
+            refreshFlags();
+        }
+        if (state > 0 && !offFlag) {
             try {
                 byte[] withContext = withContext(command);
-                if (withContext != command && new File(root, "dump.flag").exists()) {
+                if (withContext != command && dumpFlag) {
                     log("ctx", withContext);
                 }
                 reply = KarukanNative.handle(withContext);
@@ -84,7 +107,7 @@ public final class KarukanHook {
                 fail("handle", t);
             }
         }
-        boolean dump = state > 0 && new File(root, "dump.flag").exists();
+        boolean dump = state > 0 && dumpFlag;
         if (dump) {
             log("in ", command);
         }
@@ -183,15 +206,30 @@ public final class KarukanHook {
             int position = 0;
             while (position < command.length) {
                 int fieldStart = position;
+                int afterTag = varintEnd(command, position);
+                if (afterTag < 0) {
+                    return command;
+                }
                 long tag = readVarint(command, position);
-                position = varintEnd(command, position);
+                position = afterTag;
                 int field = (int) (tag >>> 3);
                 int wire = (int) (tag & 7);
                 if (wire == 0) {
                     position = varintEnd(command, position);
+                    if (position < 0) {
+                        return command;
+                    }
                 } else if (wire == 2) {
-                    int length = (int) readVarint(command, position);
-                    position = varintEnd(command, position);
+                    int afterLen = varintEnd(command, position);
+                    if (afterLen < 0) {
+                        return command;
+                    }
+                    long rawLen = readVarint(command, position);
+                    if (rawLen < 0 || rawLen > command.length - afterLen) {
+                        return command;
+                    }
+                    int length = (int) rawLen;
+                    position = afterLen;
                     if (field == 1 && input == null) {
                         input = java.util.Arrays.copyOfRange(command, position, position + length);
                         inputStart = fieldStart;
@@ -199,8 +237,14 @@ public final class KarukanHook {
                     }
                     position += length;
                 } else if (wire == 1) {
+                    if (position > command.length - 8) {
+                        return command;
+                    }
                     position += 8;
                 } else if (wire == 5) {
+                    if (position > command.length - 4) {
+                        return command;
+                    }
                     position += 4;
                 } else {
                     return command;
@@ -216,20 +260,34 @@ public final class KarukanHook {
             position = 0;
             while (position < input.length) {
                 int fieldStart = position;
+                int afterTag = varintEnd(input, position);
+                if (afterTag < 0) {
+                    return command;
+                }
                 long tag = readVarint(input, position);
-                position = varintEnd(input, position);
+                position = afterTag;
                 int field = (int) (tag >>> 3);
                 int wire = (int) (tag & 7);
                 int end;
                 if (wire == 0) {
-                    long value = readVarint(input, position);
                     end = varintEnd(input, position);
+                    if (end < 0) {
+                        return command;
+                    }
+                    long value = readVarint(input, position);
                     if (field == 1 && value == TYPE_SEND_KEY) {
                         sendKey = true;
                     }
                 } else if (wire == 2) {
-                    int length = (int) readVarint(input, position);
                     int body = varintEnd(input, position);
+                    if (body < 0) {
+                        return command;
+                    }
+                    long rawLen = readVarint(input, position);
+                    if (rawLen < 0 || rawLen > input.length - body) {
+                        return command;
+                    }
+                    int length = (int) rawLen;
                     end = body + length;
                     if (field == 6) {
                         if (length > 0) {
@@ -241,8 +299,14 @@ public final class KarukanHook {
                         }
                     }
                 } else if (wire == 1) {
+                    if (position > input.length - 8) {
+                        return command;
+                    }
                     end = position + 8;
                 } else if (wire == 5) {
+                    if (position > input.length - 4) {
+                        return command;
+                    }
                     end = position + 4;
                 } else {
                     return command;
@@ -285,7 +349,7 @@ public final class KarukanHook {
     private static long readVarint(byte[] bytes, int position) {
         long value = 0;
         int shift = 0;
-        while (true) {
+        while (position < bytes.length && shift < 64) {
             int b = bytes[position++];
             value |= (long) (b & 0x7f) << shift;
             if ((b & 0x80) == 0) {
@@ -293,13 +357,20 @@ public final class KarukanHook {
             }
             shift += 7;
         }
+        return value;
     }
 
     private static int varintEnd(byte[] bytes, int position) {
-        while ((bytes[position++] & 0x80) != 0) {
-            // The end of the number is the first byte without the high bit.
+        if (position < 0 || position >= bytes.length) {
+            return -1;
         }
-        return position;
+        int limit = Math.min(bytes.length, position + 10);
+        while (position < limit) {
+            if ((bytes[position++] & 0x80) == 0) {
+                return position;
+            }
+        }
+        return -1;
     }
 
     private static void writeVarint(ByteArrayOutputStream out, long value) {
@@ -340,6 +411,8 @@ public final class KarukanHook {
                 base = context.getFilesDir();
             }
             root = new File(base, "karukan");
+            flagsCheckedAt = 0;
+            refreshFlags();
             // an earlier release's models (or adb-pushed ones) until the current ones are in place
             File small = present(root, KarukanDownload.SMALL_PATH, KarukanDownload.LEGACY_SMALL_PATHS);
             File xsmall = present(root, KarukanDownload.XSMALL_PATH, KarukanDownload.LEGACY_XSMALL_PATHS);
@@ -454,8 +527,18 @@ public final class KarukanHook {
         sb.append("n_threads = 4\n");
         // the engine's default; written out so a library built before it was raised from 10 uses it too
         sb.append("context_chars = 25\n");
-        try (FileOutputStream out = new FileOutputStream(toml)) {
-            out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
+        byte[] bytes = sb.toString().getBytes(StandardCharsets.UTF_8);
+        File tmp = new File(toml.getPath() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) {
+            out.write(bytes);
+        }
+        if (!tmp.renameTo(toml)) {
+            try (FileOutputStream out = new FileOutputStream(toml)) {
+                out.write(bytes);
+            } finally {
+                //noinspection ResultOfMethodCallIgnored
+                tmp.delete();
+            }
         }
     }
 

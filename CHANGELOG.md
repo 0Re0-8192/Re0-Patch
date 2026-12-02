@@ -1,6 +1,10 @@
 # 変更の履歴
 
-## 未リリース
+## 3.6.0
+- karukan: フリック・12キー配列での変換、初回起動時のモデル・辞書自動取得（r18 / r18x）、Mozc 候補の併用（ハイブリッド）を追加
+- karukan: 毎打鍵のフラグ確認（off.flag / dump.flag）を 5 秒キャッシュに変更し、protobuf 文脈注入の境界チェックと config.toml の一時ファイル経由書き出しを追加
+- karukan: 通知表示（KarukanNotice）の Handler 再利用と競合修正、ダウンロード（KarukanDownload）の .untar 後始末、設定バックアップ復元失敗時のステージング削除を修正
+- karukan エンジン本体（karukan-engine / karukan-im / karukan-mozc / karukan-android）の各種不具合修正・最適化・JNI 安全性強化を反映
 - karukan: モデルを待っている・取得に失敗した・エラーで止まったときに、キーボードの上に一度だけ短く知らせる（それまでは黙って Mozc で動いていた）
 - 設定の保存を追加（Settings backup）: 設定・テーマ・単語リスト・クリップボード・学習・背景を zip に書き出し、入れ直したあとに読み込める
 - karukan: 入力欄のカーソルより前の文字を、変換の文脈として読むようにした（Gboard は文脈を空で送っていたため、入力コネクションから取る）

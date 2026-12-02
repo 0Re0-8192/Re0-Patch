@@ -309,96 +309,93 @@ public final class BackupActivity extends Activity {
                 deleteTree(new File(root, STAGING));
             }
         }
-        try (InputStream raw = getContentResolver().openInputStream(uri)) {
-            if (raw == null) {
-                throw new IOException("ファイルを開けません");
-            }
-            try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(raw))) {
-                ZipEntry entry;
-                byte[] buffer = new byte[1 << 16];
-                while ((entry = zip.getNextEntry()) != null) {
-                    String name = entry.getName();
-                    if (name.equals(MANIFEST)) {
-                        manifest = true;
-                        continue;
-                    }
-                    if (entry.isDirectory()) {
-                        continue;
-                    }
-                    int slash = name.indexOf('/');
-                    if (slash < 0) {
-                        continue;
-                    }
-                    String part = name.substring(0, slash + 1);
-                    String rel = name.substring(slash + 1);
-                    File root = rootOf(part);
-                    if (root == null || !included(part, rel)) {
-                        continue;
-                    }
-                    File out = new File(new File(root, STAGING), rel);
-                    File parent = out.getParentFile();
-                    if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
-                        throw new IOException("作れません: " + rel);
-                    }
-                    try (OutputStream os = new FileOutputStream(out)) {
-                        int n;
-                        while ((n = zip.read(buffer)) > 0) {
-                            os.write(buffer, 0, n);
+        try {
+            try (InputStream raw = getContentResolver().openInputStream(uri)) {
+                if (raw == null) {
+                    throw new IOException("ファイルを開けません");
+                }
+                try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(raw))) {
+                    ZipEntry entry;
+                    byte[] buffer = new byte[1 << 16];
+                    while ((entry = zip.getNextEntry()) != null) {
+                        String name = entry.getName();
+                        if (name.equals(MANIFEST)) {
+                            manifest = true;
+                            continue;
                         }
+                        if (entry.isDirectory()) {
+                            continue;
+                        }
+                        int slash = name.indexOf('/');
+                        if (slash < 0) {
+                            continue;
+                        }
+                        String part = name.substring(0, slash + 1);
+                        String rel = name.substring(slash + 1);
+                        File root = rootOf(part);
+                        if (root == null || !included(part, rel)) {
+                            continue;
+                        }
+                        File out = new File(new File(root, STAGING), rel);
+                        File parent = out.getParentFile();
+                        if (parent != null && !parent.isDirectory() && !parent.mkdirs()) {
+                            throw new IOException("作れません: " + rel);
+                        }
+                        try (OutputStream os = new FileOutputStream(out)) {
+                            int n;
+                            while ((n = zip.read(buffer)) > 0) {
+                                os.write(buffer, 0, n);
+                            }
+                        }
+                        staged.add(new String[]{part, rel});
                     }
-                    staged.add(new String[]{part, rel});
                 }
             }
-        }
-        if (!manifest) {
+            if (!manifest) {
+                throw new IOException("このアプリの書き出しではありません");
+            }
+
+            // Mozc's learning is one set (the history and its key): replace it whole.
+            boolean mozc = false;
+            for (String[] s : staged) {
+                if (s[0].equals(CE) && s[1].startsWith(".mozc/")) {
+                    mozc = true;
+                    break;
+                }
+            }
+            if (mozc) {
+                deleteTree(new File(ceRoot(), ".mozc"));
+            }
+            // First everything that would be read along with a restored file, then the moves: a database's journal
+            // in the backup must not be cleared after it has been moved in.
+            for (String[] s : staged) {
+                clearSidecars(new File(rootOf(s[0]), s[1]));
+            }
+            for (String[] s : staged) {
+                File root = rootOf(s[0]);
+                File target = new File(root, s[1]);
+                File source = new File(new File(root, STAGING), s[1]);
+                File parent = target.getParentFile();
+                if (parent != null && !parent.isDirectory()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    parent.mkdirs();
+                }
+                if (target.exists() && !target.delete()) {
+                    throw new IOException("置き換えられません: " + s[1]);
+                }
+                if (!source.renameTo(target)) {
+                    throw new IOException("置き換えられません: " + s[1]);
+                }
+            }
+            return staged.size();
+        } finally {
             for (String part : new String[]{DE, CE, KARUKAN}) {
                 File root = rootOf(part);
                 if (root != null) {
                     deleteTree(new File(root, STAGING));
                 }
             }
-            throw new IOException("このアプリの書き出しではありません");
         }
-
-        // Mozc's learning is one set (the history and its key): replace it whole.
-        boolean mozc = false;
-        for (String[] s : staged) {
-            if (s[0].equals(CE) && s[1].startsWith(".mozc/")) {
-                mozc = true;
-                break;
-            }
-        }
-        if (mozc) {
-            deleteTree(new File(ceRoot(), ".mozc"));
-        }
-        // First everything that would be read along with a restored file, then the moves: a database's journal
-        // in the backup must not be cleared after it has been moved in.
-        for (String[] s : staged) {
-            clearSidecars(new File(rootOf(s[0]), s[1]));
-        }
-        for (String[] s : staged) {
-            File root = rootOf(s[0]);
-            File target = new File(root, s[1]);
-            File source = new File(new File(root, STAGING), s[1]);
-            File parent = target.getParentFile();
-            if (parent != null && !parent.isDirectory()) {
-                //noinspection ResultOfMethodCallIgnored
-                parent.mkdirs();
-            }
-            if (target.exists() && !target.delete()) {
-                throw new IOException("置き換えられません: " + s[1]);
-            }
-            if (!source.renameTo(target)) {
-                throw new IOException("置き換えられません: " + s[1]);
-            }
-        }
-        for (String part : new String[]{DE, CE, KARUKAN}) {
-            File root = rootOf(part);
-            if (root != null) {
-                deleteTree(new File(root, STAGING));
-            }
-        }
-        return staged.size();
     }
 
     /** What would be read instead of, or along with, a restored file: a prefs backup, a database's journal. */
