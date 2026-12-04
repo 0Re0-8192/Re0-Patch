@@ -8,7 +8,10 @@ import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.filePathOption
 import app.morphe.patcher.patch.resourcePatch
 import app.re0.patches.gboard.shared.Constants.COMPATIBILITY_GBOARD
+import app.re0.patches.gboard.shared.addActivity
 import app.re0.patches.gboard.shared.extensionPatch
+import app.re0.patches.gboard.shared.re0SettingsPatch
+import app.re0.patches.gboard.shared.showOnRe0Screen
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
@@ -63,19 +66,33 @@ val karukanLibraryPatch = resourcePatch(
     }
 }
 
+private val karukanSettingsPatch = resourcePatch(
+    description = "Adds the karukan switches and the learning screen to the Re0 Patch screen.",
+) {
+    compatibleWith(COMPATIBILITY_GBOARD)
+
+    dependsOn(re0SettingsPatch)
+
+    execute {
+        addActivity("app.re0.extension.gboard.KarukanLearningActivity", "学習データ")
+        showOnRe0Screen("karukan")
+    }
+}
+
 @Suppress("unused")
 val karukanPatch = bytecodePatch(
     name = "karukan Japanese input",
     description = "Japanese input by the karukan engine instead of Mozc, as in the Windows version. " +
         "Needs the model files in Android/data/<package>/files/karukan. " +
-        "Without them, and for everything karukan cannot handle yet, Mozc is used.",
+        "Without them, and for everything karukan cannot handle yet, Mozc is used. " +
+        "Its switches and what it learned are on the Re0 Patch screen of Gboard settings.",
     default = false,
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)
 
     // The half width digits patch changes the same call, and finds it by the call to Mozc. It must
     // run first.
-    dependsOn(extensionPatch, karukanLibraryPatch, halfWidthDigitsPatch)
+    dependsOn(extensionPatch, karukanLibraryPatch, halfWidthDigitsPatch, karukanSettingsPatch)
 
     execute {
         val method = EvalCommandFingerprint.method

@@ -51,4 +51,11 @@ final class KarukanNative {
 
     /** Turns the Mozc candidates on or off. */
     static native void setHybrid(boolean on);
+
+    /**
+     * Lists and edits what was learned: UTF-8 JSON {@code {"method": "learning_...", "params": {...}}}.
+     *
+     * @return the UTF-8 JSON result, or null when the request failed.
+     */
+    static native byte[] learning(byte[] request);
 }

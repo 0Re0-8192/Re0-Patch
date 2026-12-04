@@ -14,7 +14,9 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -69,30 +71,17 @@ public final class BackupActivity extends Activity {
         // its own title and keeps out from under the bars.
         requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         super.onCreate(savedInstanceState);
-        int pad = dp(24);
+        Re0Ui.Palette palette = new Re0Ui.Palette(this);
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(pad, pad, pad, pad);
-        content.setOnApplyWindowInsetsListener((view, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(
-                    android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
-            view.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom);
-            return android.view.WindowInsets.CONSUMED;
-        });
+        content.setPadding(dp(16), 0, dp(16), dp(32));
+        Re0Ui.title(this, content, palette, "設定の保存");
 
-        TextView title = new TextView(this);
-        title.setText("設定の保存");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
-        title.setPadding(0, 0, 0, dp(24));
-        content.addView(title);
-
-        Button export = new Button(this);
-        export.setText("書き出す");
+        Button export = Re0Ui.tonalButton(this, palette, "書き出す");
         export.setOnClickListener(v -> startExport());
         content.addView(export, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
 
-        Button restore = new Button(this);
-        restore.setText("読み込む");
+        Button restore = Re0Ui.tonalButton(this, palette, "読み込む");
         restore.setOnClickListener(v -> startImport());
         LinearLayout.LayoutParams restoreParams =
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56));
@@ -101,11 +90,22 @@ public final class BackupActivity extends Activity {
 
         status = new TextView(this);
         status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        status.setTextColor(palette.subText);
         status.setGravity(Gravity.CENTER_HORIZONTAL);
         status.setPadding(0, dp(16), 0, 0);
         content.addView(status);
 
-        setContentView(content);
+        // The content is not wider than a phone, and in the middle on a large screen.
+        FrameLayout holder = new FrameLayout(this);
+        int width = Math.min(getResources().getDisplayMetrics().widthPixels, dp(600));
+        holder.addView(content, new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(palette.background);
+        scroll.setFillViewport(true);
+        scroll.addView(holder);
+        Re0Ui.keepClearOfBars(scroll);
+        setContentView(scroll);
     }
 
     private int dp(int v) {

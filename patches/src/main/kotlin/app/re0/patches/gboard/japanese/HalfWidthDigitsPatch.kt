@@ -7,48 +7,23 @@ import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.resourcePatch
 import app.re0.patches.gboard.shared.Constants.COMPATIBILITY_GBOARD
 import app.re0.patches.gboard.shared.extensionPatch
+import app.re0.patches.gboard.shared.re0SettingsPatch
+import app.re0.patches.gboard.shared.showOnRe0Screen
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction
-import org.w3c.dom.Element
 
 private const val EXTENSION_CLASS = "Lapp/re0/extension/gboard/JapaneseDigitsPatch;"
 
-/**
- * Key of the switch. Must be the same as JapaneseDigitsPatch.PREFERENCE_KEY.
- */
-private const val PREFERENCE_KEY = "re0_half_width_digits"
-
-/**
- * The preference screen with the "Keys" category: number row, emoji key, comma key, period key.
- */
-private const val KEYS_PREFERENCE_SCREEN = "res/0CM.xml"
-
 private val addSettingsSwitchPatch = resourcePatch(
-    description = "Adds the half width digits switch to the Gboard settings.",
+    description = "Adds the half width digits switch to the Re0 Patch screen.",
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)
 
+    dependsOn(re0SettingsPatch)
+
     execute {
-        document(KEYS_PREFERENCE_SCREEN).use { document ->
-            // The first category is "Keys".
-            val keysCategory = document.getElementsByTagName("androidx.preference.PreferenceCategory").item(0)
-                as? Element ?: throw PatchException("Could not find the preference category in $KEYS_PREFERENCE_SCREEN")
-
-            val switchCount = keysCategory.getElementsByTagName("SwitchPreferenceCompat").length
-            if (switchCount < 3) {
-                throw PatchException("Unexpected preference screen, the Keys category has $switchCount switches")
-            }
-
-            val preference = document.createElement("SwitchPreferenceCompat").apply {
-                setAttribute("android:persistent", "true")
-                setAttribute("android:key", PREFERENCE_KEY)
-                setAttribute("android:title", "数字を常に半角で入力")
-                setAttribute("android:defaultValue", "true")
-            }
-
-            keysCategory.appendChild(preference)
-        }
+        showOnRe0Screen("half_width_digits")
     }
 }
 
@@ -56,7 +31,7 @@ private val addSettingsSwitchPatch = resourcePatch(
 val halfWidthDigitsPatch = bytecodePatch(
     name = "Half-width digits in Japanese input",
     description = "Digits typed in Japanese input are half width from the start. " +
-        "Adds a switch to Gboard settings > Keys.",
+        "The switch is on the Re0 Patch screen of Gboard settings.",
     default = true,
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)

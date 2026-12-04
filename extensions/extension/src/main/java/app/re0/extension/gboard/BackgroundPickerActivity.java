@@ -15,7 +15,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.Paint;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.util.Size;
@@ -59,7 +58,7 @@ public final class BackgroundPickerActivity extends Activity {
     private Preview[] previews;
     private boolean updating;
     private LinearLayout content;
-    private Palette palette;
+    private Re0Ui.Palette palette;
     private TextView logView;
 
     @Override
@@ -67,7 +66,7 @@ public final class BackgroundPickerActivity extends Activity {
         // The screen has its own title, in the style of the Gboard settings.
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         super.onCreate(savedInstanceState);
-        palette = new Palette(this);
+        palette = new Re0Ui.Palette(this);
 
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -212,13 +211,7 @@ public final class BackgroundPickerActivity extends Activity {
         scroll.setBackgroundColor(palette.background);
         scroll.setFillViewport(true);
         scroll.addView(holder);
-        // The screen is drawn under the system bars, so the content is moved out from under them.
-        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(
-                    android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
-            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return android.view.WindowInsets.CONSUMED;
-        });
+        Re0Ui.keepClearOfBars(scroll);
         setContentView(scroll);
     }
 
@@ -272,51 +265,6 @@ public final class BackgroundPickerActivity extends Activity {
         button.setBackground(background);
         button.setStateListAnimator(null);
         return button;
-    }
-
-    /**
-     * The colors of the screen. They follow the colors of the system (Material You) and the dark mode, so the screen
-     * looks like the settings of Gboard.
-     */
-    private static final class Palette {
-        final int background;
-        final int card;
-        final int text;
-        final int subText;
-        final int accent;
-        final int accentContainer;
-        final int onAccentContainer;
-        final int danger;
-
-        Palette(Context context) {
-            boolean night = (context.getResources().getConfiguration().uiMode
-                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-            boolean dynamic = Build.VERSION.SDK_INT >= 31;
-
-            background = night ? color(context, dynamic, android.R.color.system_neutral1_900, 0xFF131314)
-                    : color(context, dynamic, android.R.color.system_neutral1_10, 0xFFF4F5F7);
-            card = night ? color(context, dynamic, android.R.color.system_neutral2_800, 0xFF212224)
-                    : color(context, dynamic, android.R.color.system_neutral1_0, 0xFFFFFFFF);
-            text = night ? color(context, dynamic, android.R.color.system_neutral1_100, 0xFFE6E6E9)
-                    : color(context, dynamic, android.R.color.system_neutral1_900, 0xFF1B1B1F);
-            subText = night ? color(context, dynamic, android.R.color.system_neutral2_300, 0xFFC4C6D0)
-                    : color(context, dynamic, android.R.color.system_neutral2_600, 0xFF5E6064);
-            accent = night ? color(context, dynamic, android.R.color.system_accent1_200, 0xFFA8C7FA)
-                    : color(context, dynamic, android.R.color.system_accent1_600, 0xFF0B57D0);
-            accentContainer = night ? color(context, dynamic, android.R.color.system_accent1_700, 0xFF0842A0)
-                    : color(context, dynamic, android.R.color.system_accent1_100, 0xFFD3E3FD);
-            onAccentContainer = night ? color(context, dynamic, android.R.color.system_accent1_100, 0xFFD3E3FD)
-                    : color(context, dynamic, android.R.color.system_accent1_900, 0xFF041E49);
-            danger = night ? 0xFFF2B8B5 : 0xFFB3261E;
-        }
-
-        private static int color(Context context, boolean dynamic, int resource, int fallback) {
-            try {
-                return dynamic ? context.getColor(resource) : fallback;
-            } catch (Exception ex) {
-                return fallback;
-            }
-        }
     }
 
     @Override
@@ -495,7 +443,7 @@ public final class BackgroundPickerActivity extends Activity {
         private float lastX;
         private float lastY;
 
-        Preview(Context context, int mode, Palette palette) {
+        Preview(Context context, int mode, Re0Ui.Palette palette) {
             super(context);
             this.mode = mode;
             setBackgroundColor(Color.argb(40, 128, 128, 128));

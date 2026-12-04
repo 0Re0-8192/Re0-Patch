@@ -12,6 +12,8 @@ import java.io.FileOutputStream;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 
+import org.json.JSONObject;
+
 /**
  * Japanese input by karukan instead of Mozc.
  * <p>
@@ -399,6 +401,72 @@ public final class KarukanHook {
         }
     }
 
+    /** The files of karukan: {@code Android/data/<package>/files/karukan}. */
+    static File rootDir(Context context) {
+        File base = context.getExternalFilesDir(null);
+        if (base == null) {
+            base = context.getFilesDir();
+        }
+        return new File(base, "karukan");
+    }
+
+    /** Whether the switch file {@code name} is there. */
+    static boolean hasFlag(Context context, String name) {
+        return new File(rootDir(context), name).exists();
+    }
+
+    /** Creates or removes the switch file {@code name}; the running keyboard takes it up at once. */
+    static void setFlag(Context context, String name, boolean present) {
+        File file = new File(rootDir(context), name);
+        try {
+            if (present) {
+                //noinspection ResultOfMethodCallIgnored
+                file.getParentFile().mkdirs();
+                //noinspection ResultOfMethodCallIgnored
+                file.createNewFile();
+            } else {
+                //noinspection ResultOfMethodCallIgnored
+                file.delete();
+            }
+        } catch (Exception ex) {
+            Log.e(TAG, "Could not change " + name, ex);
+        }
+        flagsCheckedAt = 0; // off.flag is read again at the next key
+        // nohybrid.flag is read once at the start, so the library is told here
+        if ("nohybrid.flag".equals(name) && state > 0) {
+            try {
+                KarukanNative.setHybrid(!present);
+                hybrid = !present;
+            } catch (Throwable t) {
+                hybridOff();
+            }
+        }
+    }
+
+    /**
+     * Runs a learning request (see {@code karukan-imserver}'s {@code learning_*} methods) in the engine,
+     * starting it first when no key has yet. Null when karukan is not running or the request failed.
+     */
+    static JSONObject learning(String method, JSONObject params) {
+        synchronized (KarukanHook.class) {
+            if (state == 0) {
+                setUp();
+            }
+        }
+        if (state <= 0) {
+            return null;
+        }
+        try {
+            byte[] request = new JSONObject().put("method", method).put("params", params)
+                    .toString().getBytes(StandardCharsets.UTF_8);
+            byte[] result = KarukanNative.learning(request);
+            return result == null ? null : new JSONObject(new String(result, StandardCharsets.UTF_8));
+        } catch (Throwable t) {
+            Log.e(TAG, method + " failed", t);
+            return null;
+        }
+    }
+
     private static void setUp() {
         state = -1;
         try {
@@ -406,11 +474,7 @@ public final class KarukanHook {
             if (context == null) {
                 return;
             }
-            File base = context.getExternalFilesDir(null);
-            if (base == null) {
-                base = context.getFilesDir();
-            }
-            root = new File(base, "karukan");
+            root = rootDir(context);
             flagsCheckedAt = 0;
             refreshFlags();
             // an earlier release's models (or adb-pushed ones) until the current ones are in place
