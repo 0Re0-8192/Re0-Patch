@@ -15,6 +15,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.function.Consumer;
 
@@ -60,6 +61,8 @@ public final class Re0SettingsActivity extends Activity {
             LinearLayout card = section("karukan");
             addFlagSwitch(card, "karukan で変換", "off.flag", false);
             addFlagSwitch(card, "Mozc の候補も出す", "nohybrid.flag", false);
+            addModelFlagSwitch(card, "軽量モデルのみ使う (Q4_K_M)", "light_model_only.flag", true);
+            addModelFlagSwitch(card, "高精度リランク (t310-1500)", "norerank.flag", false);
             addFlagSwitch(card, "モバイル通信でも取得", "download_metered.flag", true);
             card.addView(Re0Ui.row(this, palette, "学習データ", () -> open(KarukanLearningActivity.class)));
         }
@@ -121,6 +124,15 @@ public final class Re0SettingsActivity extends Activity {
     private void addFlagSwitch(LinearLayout card, String label, String file, boolean onIsFile) {
         addSwitch(card, label, KarukanHook.hasFlag(this, file) == onIsFile,
                 on -> KarukanHook.setFlag(this, file, on == onIsFile));
+    }
+
+    /** A model switch: updates the flag, triggers background fetch if needed, and notifies restart. */
+    private void addModelFlagSwitch(LinearLayout card, String label, String file, boolean onIsFile) {
+        addSwitch(card, label, KarukanHook.hasFlag(this, file) == onIsFile, on -> {
+            KarukanHook.setFlag(this, file, on == onIsFile);
+            KarukanHook.onModelSettingChanged(this);
+            Toast.makeText(this, "Gboard の再起動後に反映されます", Toast.LENGTH_SHORT).show();
+        });
     }
 
     private void open(Class<? extends Activity> screen) {

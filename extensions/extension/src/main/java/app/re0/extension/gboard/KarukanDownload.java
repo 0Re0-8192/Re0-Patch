@@ -40,48 +40,69 @@ final class KarukanDownload {
         }
     }
 
-    private static final String SMALL = "https://huggingface.co/OReOOreoaaaa/jinen-v2-small-karukan.gguf/resolve/21d1ae9183e42bc5dc8e4e4c5935853036ead48b/";
-    private static final String XSMALL = "https://huggingface.co/OReOOreoaaaa/jinen-v2-xsmall-karukan.gguf/resolve/a4b8f49082201cdc863a2c7e2cc11958d0fe11f1/";
+    private static final String V3 = "https://huggingface.co/OReOOreoaaaa/karukan-v3.gguf/resolve/693773712ff3ce4c6b9a33fed2898a261e12ccc6/";
 
-    /** The models' files; a name carries the release, so a new release is fetched next to an old one. */
-    static final String SMALL_PATH = "models/small/jinen-v2-small-karukan-r18-Q8_0.gguf";
-    static final String XSMALL_PATH = "models/xsmall/jinen-v2-xsmall-karukan-r18x-Q8_0.gguf";
+    /** Current v3 model files under {@code models/v3/}; all share the same tokenizer.json. */
+    static final String TOKENIZER_PATH = "models/v3/tokenizer.json";
+    static final String MAIN_PATH = "models/v3/g6-500-q8_0.gguf";
+    static final String LIGHT_PATH = "models/v3/g6-lqat4-6000-q4_k_m.gguf";
+    static final String RERANK_PATH = "models/v3/t310-1500-q4_k_m.gguf";
     /**
      * What earlier releases (and adb-pushed installs) used, newest first: the models in use until
      * the current ones are in place, then deleted.
      */
     static final String[] LEGACY_SMALL_PATHS = {
+            "models/small/jinen-v2-small-karukan-r18-Q8_0.gguf",
             "models/small/jinen-v2-small-karukan-r17-Q8_0.gguf",
             "models/small/jinen-v2-small-karukan-r9b-Q8_0.gguf",
             "models/small/jinen-v2-small-Q8_0.gguf",
     };
     static final String[] LEGACY_XSMALL_PATHS = {
+            "models/xsmall/jinen-v2-xsmall-karukan-r18x-Q8_0.gguf",
             "models/xsmall/jinen-v2-xsmall-karukan-r17x-Q8_0.gguf",
             "models/xsmall/jinen-v2-xsmall-Q8_0.gguf",
     };
-
-    private static final Item[] ITEMS = {
-            new Item(SMALL_PATH, SMALL + "jinen-v2-small-karukan-r18-Q8_0.gguf",
-                    "63905c14fa907dd0ea91460135cb19825c31bd3a6ccd539f26dcc919e6ff73aa", false),
-            new Item("models/small/tokenizer.json", SMALL + "tokenizer.json",
-                    "477c91a788bf97e7ed993a4441cfb2c4d60033e505ade17d6c367bc09ed6e6ba", false),
-            new Item(XSMALL_PATH, XSMALL + "jinen-v2-xsmall-karukan-r18x-Q8_0.gguf",
-                    "40fbe930b79741dc4c76f5740f68b0d0b845a813269ed6d63de51f1ca476e63d", false),
-            new Item("models/xsmall/tokenizer.json", XSMALL + "tokenizer.json",
-                    "477c91a788bf97e7ed993a4441cfb2c4d60033e505ade17d6c367bc09ed6e6ba", false),
-            new Item("data/dict.bin", "https://github.com/togatoga/karukan/releases/download/v0.1.0/dict.tgz",
-                    "d85fed3c7e408e67f4a5dbe2314338366ed6183e0498d2726bc5a4dcaf5bb83b", true),
+    private static final String[] LEGACY_EXTRA_PATHS = {
+            "models/small/tokenizer.json",
+            "models/xsmall/tokenizer.json",
     };
 
+    private static final Item TOKENIZER_ITEM = new Item(TOKENIZER_PATH, V3 + "tokenizer.json",
+            "5f47a842d17ec6211bf243fc2f32b6ee12c9cbc00e68f9bbfdfd550b584c1838", false);
+    private static final Item LIGHT_ITEM = new Item(LIGHT_PATH, V3 + "g6-lqat4-6000-q4_k_m.gguf",
+            "263f349cb552059e1ac16e25485c7852345a111096271033c9034d9b666e3f51", false);
+    private static final Item MAIN_ITEM = new Item(MAIN_PATH, V3 + "g6-500-q8_0.gguf",
+            "c5664f8937c1073f6a04868c5bc4a0a9e8202baacc738b795abf6d183c8ca76d", false);
+    private static final Item RERANK_ITEM = new Item(RERANK_PATH, V3 + "t310-1500-q4_k_m.gguf",
+            "b9dfa5bd89988aede9f3ee23869c254d6add98b7282bab35d2be34f399441fae", false);
+    private static final Item DICT_ITEM = new Item("data/dict.bin",
+            "https://github.com/togatoga/karukan/releases/download/v0.1.0/dict.tgz",
+            "d85fed3c7e408e67f4a5dbe2314338366ed6183e0498d2726bc5a4dcaf5bb83b", true);
+
     private static final long RETRY_MS = 10 * 60 * 1000L;
-    private static boolean started;
+    private static boolean running;
 
     private KarukanDownload() {
     }
 
-    /** True when every file is in place. */
+    /** Files needed for the current flag settings. */
+    private static java.util.List<Item> requiredItems(File root) {
+        java.util.List<Item> list = new java.util.ArrayList<>(5);
+        list.add(TOKENIZER_ITEM);
+        list.add(LIGHT_ITEM);
+        if (!new File(root, "light_model_only.flag").exists()) {
+            list.add(MAIN_ITEM);
+        }
+        if (!new File(root, "norerank.flag").exists()) {
+            list.add(RERANK_ITEM);
+        }
+        list.add(DICT_ITEM);
+        return list;
+    }
+
+    /** True when every file required by the current flags is in place. */
     static boolean complete(File root) {
-        for (Item item : ITEMS) {
+        for (Item item : requiredItems(root)) {
             if (!new File(root, item.path).isFile()) {
                 return false;
             }
@@ -89,43 +110,53 @@ final class KarukanDownload {
         return true;
     }
 
-    /** Starts the background fetch once per process; {@code done} runs when every file is in place. */
+    /** Starts the background fetch if not already running; {@code done} runs when every required file is in place. */
     static synchronized void start(Context context, File root, Runnable done) {
-        if (started || new File(root, "nodownload.flag").exists()) {
+        if (running || new File(root, "nodownload.flag").exists()) {
             return;
         }
-        started = true;
+        running = true;
         Thread t = new Thread(() -> {
-            while (true) {
-                try {
-                    if (unmetered(context) || new File(root, "download_metered.flag").exists()) {
-                        KarukanNotice.show(KarukanNotice.FETCHING);
-                        for (Item item : ITEMS) {
-                            fetch(root, item);
+            try {
+                while (true) {
+                    try {
+                        if (unmetered(context) || new File(root, "download_metered.flag").exists()) {
+                            KarukanNotice.show(KarukanNotice.FETCHING);
+                            for (Item item : requiredItems(root)) {
+                                fetch(root, item);
+                            }
+                            for (String legacy : LEGACY_SMALL_PATHS) {
+                                //noinspection ResultOfMethodCallIgnored
+                                new File(root, legacy).delete();
+                            }
+                            for (String legacy : LEGACY_XSMALL_PATHS) {
+                                //noinspection ResultOfMethodCallIgnored
+                                new File(root, legacy).delete();
+                            }
+                            for (String legacy : LEGACY_EXTRA_PATHS) {
+                                //noinspection ResultOfMethodCallIgnored
+                                new File(root, legacy).delete();
+                            }
+                            Log.i(TAG, "models and dictionary are in place");
+                            done.run();
+                            KarukanNotice.show(KarukanNotice.READY);
+                            return;
                         }
-                        for (String legacy : LEGACY_SMALL_PATHS) {
-                            //noinspection ResultOfMethodCallIgnored
-                            new File(root, legacy).delete();
-                        }
-                        for (String legacy : LEGACY_XSMALL_PATHS) {
-                            //noinspection ResultOfMethodCallIgnored
-                            new File(root, legacy).delete();
-                        }
-                        Log.i(TAG, "models and dictionary are in place");
-                        done.run();
-                        KarukanNotice.show(KarukanNotice.READY);
+                        Log.i(TAG, "waiting for an unmetered network to fetch the models");
+                        KarukanNotice.show(KarukanNotice.WAITING);
+                    } catch (Throwable e) {
+                        Log.w(TAG, "fetching the models failed, trying again later", e);
+                        KarukanNotice.show(KarukanNotice.FAILED);
+                    }
+                    try {
+                        Thread.sleep(RETRY_MS);
+                    } catch (InterruptedException e) {
                         return;
                     }
-                    Log.i(TAG, "waiting for an unmetered network to fetch the models");
-                    KarukanNotice.show(KarukanNotice.WAITING);
-                } catch (Throwable e) {
-                    Log.w(TAG, "fetching the models failed, trying again later", e);
-                    KarukanNotice.show(KarukanNotice.FAILED);
                 }
-                try {
-                    Thread.sleep(RETRY_MS);
-                } catch (InterruptedException e) {
-                    return;
+            } finally {
+                synchronized (KarukanDownload.class) {
+                    running = false;
                 }
             }
         }, "karukan-download");

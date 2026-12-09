@@ -26,13 +26,17 @@ import org.json.JSONObject;
  * <p>
  * Files are in the app's external files directory, {@code Android/data/<package>/files/karukan}:
  * <pre>
- * models/small/jinen-v2-small-karukan-r18-Q8_0.gguf + tokenizer.json   (main model)
- * models/xsmall/jinen-v2-xsmall-karukan-r18x-Q8_0.gguf + tokenizer.json (light model)
+ * models/v3/g6-500-q8_0.gguf                               (main model, Q8_0)
+ * models/v3/g6-lqat4-6000-q4_k_m.gguf                      (light model, Q4_K_M)
+ * models/v3/t310-1500-q4_k_m.gguf                          (selective 2-stage rerank model, optional)
+ * models/v3/tokenizer.json                                 (shared v3 tokenizer)
  * data/dict.bin                                            (system dictionary, optional)
  * config/config.toml                                       (written on the first run)
  * dump.flag                                                (create to log every command to logcat)
  * off.flag                                                 (create to turn karukan off)
  * nohybrid.flag                                            (create to leave out the Mozc candidates)
+ * light_model_only.flag                                    (create to use only the lightweight Q4_K_M model)
+ * norerank.flag                                            (create to disable the 2-stage rerank model)
  * nodownload.flag                                          (create to keep the first-run fetch off)
  * download_metered.flag                                    (create to allow the fetch on mobile data)
  * keepconfig.flag                                          (create to keep a hand-edited config.toml)
@@ -467,6 +471,14 @@ public final class KarukanHook {
         }
     }
 
+    /** Starts a background fetch when model switches require a file that is not on disk yet. */
+    static void onModelSettingChanged(Context context) {
+        File dir = rootDir(context);
+        if (!KarukanDownload.complete(dir)) {
+            KarukanDownload.start(context.getApplicationContext(), dir, KarukanHook::retrySetUp);
+        }
+    }
+
     private static void setUp() {
         state = -1;
         try {
@@ -477,14 +489,23 @@ public final class KarukanHook {
             root = rootDir(context);
             flagsCheckedAt = 0;
             refreshFlags();
-            // an earlier release's models (or adb-pushed ones) until the current ones are in place
-            File small = present(root, KarukanDownload.SMALL_PATH, KarukanDownload.LEGACY_SMALL_PATHS);
-            File xsmall = present(root, KarukanDownload.XSMALL_PATH, KarukanDownload.LEGACY_XSMALL_PATHS);
+            boolean hasV3Tok = new File(root, KarukanDownload.TOKENIZER_PATH).isFile();
+            boolean lightOnly = new File(root, "light_model_only.flag").exists();
+            boolean noRerank = new File(root, "norerank.flag").exists();
+            // v3 models (only usable once v3 tokenizer.json is also on disk), falling back to legacy models
+            File v3Main = hasV3Tok ? new File(root, KarukanDownload.MAIN_PATH) : null;
+            File v3Light = hasV3Tok ? new File(root, KarukanDownload.LIGHT_PATH) : null;
+            File v3Rerank = (hasV3Tok && !noRerank) ? new File(root, KarukanDownload.RERANK_PATH) : null;
+            File mainModel = (v3Main != null && v3Main.isFile()) ? v3Main
+                    : firstPresent(root, KarukanDownload.LEGACY_SMALL_PATHS);
+            File lightModel = (v3Light != null && v3Light.isFile()) ? v3Light
+                    : firstPresent(root, KarukanDownload.LEGACY_XSMALL_PATHS);
+            File rerankModel = (v3Rerank != null && v3Rerank.isFile()) ? v3Rerank : null;
             if (!KarukanDownload.complete(root)) {
                 // fetch what is missing (Mozc answers meanwhile), then set up again
                 KarukanDownload.start(context, root, KarukanHook::retrySetUp);
             }
-            if (!small.isFile() && !xsmall.isFile()) {
+            if (mainModel == null && lightModel == null) {
                 Log.i(TAG, "No model in " + root + " yet, Mozc is used");
                 return;
             }
@@ -496,7 +517,7 @@ public final class KarukanHook {
             // written at every start from the files there are (a model fetched since the last start is
             // picked up); keepconfig.flag keeps a hand-edited one
             if (!toml.exists() || !new File(root, "keepconfig.flag").exists()) {
-                writeConfig(toml, small, xsmall);
+                writeConfig(toml, mainModel, lightModel, rerankModel, lightOnly);
             }
             System.load(installLibrary(context).getAbsolutePath());
             KarukanNative.init(data.getAbsolutePath(), config.getAbsolutePath());
@@ -559,35 +580,53 @@ public final class KarukanHook {
         }
     }
 
-    /** {@code current} under {@code root} if it is there, else the first of {@code legacy} that is (else {@code current}). */
-    private static File present(File root, String current, String[] legacy) {
-        File f = new File(root, current);
-        if (f.isFile()) {
-            return f;
-        }
-        for (String path : legacy) {
-            File old = new File(root, path);
-            if (old.isFile()) {
-                return old;
+    /** Returns the first path under {@code root} that exists as a file, or null. */
+    private static File firstPresent(File root, String[] paths) {
+        for (String path : paths) {
+            File f = new File(root, path);
+            if (f.isFile()) {
+                return f;
             }
         }
-        return f;
+        return null;
     }
 
-    private static void writeConfig(File toml, File small, File xsmall) throws Exception {
+    private static void writeConfig(File toml, File mainModel, File lightModel, File rerankModel, boolean lightOnly)
+            throws Exception {
         StringBuilder sb = new StringBuilder();
         sb.append("# written by the karukan patch at every start (keepconfig.flag keeps a hand-edited one)\n");
         sb.append("[models]\n");
-        String main = small.isFile() ? "jinen-small" : "jinen-xsmall";
-        if (small.isFile()) {
-            sb.append("jinen-small = \"").append(small.getAbsolutePath()).append("\"\n");
+        boolean hasMain = mainModel != null && mainModel.isFile();
+        boolean hasLight = lightModel != null && lightModel.isFile();
+        boolean hasRerank = rerankModel != null && rerankModel.isFile();
+        if (hasMain) {
+            sb.append("karukan-main = \"").append(mainModel.getAbsolutePath()).append("\"\n");
         }
-        if (xsmall.isFile()) {
-            sb.append("jinen-xsmall = \"").append(xsmall.getAbsolutePath()).append("\"\n");
+        if (hasLight) {
+            sb.append("karukan-light = \"").append(lightModel.getAbsolutePath()).append("\"\n");
+        }
+        if (hasRerank) {
+            sb.append("karukan-rerank = \"").append(rerankModel.getAbsolutePath()).append("\"\n");
+        }
+        String chosenMain;
+        String chosenLight;
+        if (lightOnly) {
+            chosenMain = hasLight ? "karukan-light" : "karukan-main";
+            chosenLight = chosenMain;
+        } else {
+            chosenMain = hasMain ? "karukan-main" : "karukan-light";
+            chosenLight = hasLight ? "karukan-light" : chosenMain;
         }
         sb.append("\n[conversion]\n");
-        sb.append("model = \"").append(main).append("\"\n");
-        sb.append("light_model = \"").append(xsmall.isFile() ? "jinen-xsmall" : main).append("\"\n");
+        sb.append("model = \"").append(chosenMain).append("\"\n");
+        sb.append("light_model = \"").append(chosenLight).append("\"\n");
+        if (hasRerank) {
+            sb.append("rerank_model = \"karukan-rerank\"\n");
+            sb.append("rerank_mode = \"space\"\n");
+        } else {
+            sb.append("rerank_model = \"\"\n");
+            sb.append("rerank_mode = \"off\"\n");
+        }
         sb.append("n_threads = 4\n");
         // the engine's default; written out so a library built before it was raised from 10 uses it too
         sb.append("context_chars = 25\n");
