@@ -1,6 +1,7 @@
 package app.re0.patches.gboard.keyboard
 
 import app.morphe.patcher.patch.PatchException
+import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.resourcePatch
 import app.re0.patches.gboard.shared.Constants.COMPATIBILITY_GBOARD
 import app.re0.patches.gboard.shared.keyboardCachePatch
@@ -13,6 +14,27 @@ private const val KEY_ID_NAME = "re0_softkey_clipboard"
 private const val KEY_VIEW_ID = "@id/$KEY_VIEW_ID_NAME"
 private const val KEY_ID = "@id/$KEY_ID_NAME"
 
+/**
+ * The paste key: the same key, with its own definition. Both definitions are always there, and a layout shows one of
+ * them by the id of its view, since Gboard caches the definitions but not the layouts: switching the option needs no
+ * new cache.
+ */
+private const val PASTE_VIEW_ID_NAME = "re0_key_paste"
+private const val PASTE_ID_NAME = "re0_softkey_paste"
+private const val PASTE_VIEW_ID = "@id/$PASTE_VIEW_ID_NAME"
+private const val PASTE_ID = "@id/$PASTE_ID_NAME"
+
+/**
+ * The symbol key of the Japanese QWERTY keyboard shows the smiley only in the tri-state mode (あ, a and 1 on the
+ * あa key), and "?123" otherwise. With the option, the layout has this view in its place instead, and the
+ * definition maps "?123" to it only outside the tri-state mode: the smiley goes, "?123" stays where it is needed.
+ */
+private const val SYMBOL_SLOT_VIEW_ID_NAME = "re0_key_symbol"
+private const val SYMBOL_SLOT_VIEW_ID = "@id/$SYMBOL_SLOT_VIEW_ID_NAME"
+
+/** The definition of the Japanese QWERTY keyboard, which maps the smiley in the tri-state mode. */
+private const val JAPANESE_QWERTY_MAPPING_FILE = "res/lSd.xml"
+
 private const val QUESTION_MARK_STRING_NAME = "re0_question_mark"
 private const val QUESTION_MARK_STRING = "@string/$QUESTION_MARK_STRING_NAME"
 
@@ -24,6 +46,7 @@ private const val LEFT_ARROW_KEY_ID = "@id/id_0x7f0b1a19"
 /** The clipboard icon of the toolbar, and its title. */
 private const val CLIPBOARD_ICON = "@drawable/drawable_0x7f080557"
 private const val CLIPBOARD_TITLE = "@string/string_0x7f140643"
+private const val PASTE_TITLE = "@string/string_0x7f140504"
 private const val DEFAULT_ICON_LOCATION = "@id/id_0x7f0b03c0"
 
 /** The type of the clipboard keyboard, the same Gboard opens from the clipboard icon of the toolbar. */
@@ -92,12 +115,29 @@ val clipboardKeyPatch = resourcePatch(
     compatibleWith(COMPATIBILITY_GBOARD)
 
     // The number and phone keyboards get the clipboard key in the row of the arrow keys.
-    dependsOn(keyboardCachePatch, numberKeyboardArrowsPatch)
+    dependsOn(keyboardCachePatch, numberKeyboardArrowsPatch, pasteKeyHookPatch)
+
+    val pasteOnTap by booleanOption(
+        key = "pasteOnTap",
+        default = false,
+        title = "Paste on tap",
+        description = "The key pastes what is on the clipboard, instead of opening the clipboard. " +
+            "The clipboard opens from its icon on the toolbar.",
+    )
+
+    val replaceSymbolKey by booleanOption(
+        key = "replaceSymbolKey",
+        default = false,
+        title = "Replace the symbol key",
+        description = "In the Japanese QWERTY keyboard with the tri-state mode (あ, a and 1 on the あa key), " +
+            "removes the smiley key left of the clipboard key, and the clipboard key takes its width. Emoji open " +
+            "from the toolbar. Without the tri-state mode, the ?123 key stays.",
+    )
 
     execute {
         document("res/values/ids.xml").use { document ->
             val resources = document.documentElement
-            listOf(KEY_VIEW_ID_NAME, KEY_ID_NAME).forEach { name ->
+            listOf(KEY_VIEW_ID_NAME, KEY_ID_NAME, PASTE_VIEW_ID_NAME, PASTE_ID_NAME, SYMBOL_SLOT_VIEW_ID_NAME).forEach { name ->
                 resources.appendChild(
                     document.createElement("item").apply {
                         setAttribute("name", name)
@@ -132,8 +172,26 @@ val clipboardKeyPatch = resourcePatch(
             document(path).use { document -> addKeyToSymbolKeys(document, path) }
         }
 
+        if (replaceSymbolKey == true) {
+            ROW_LAYOUT_FILES.forEach { path ->
+                document(path).use { document -> replaceSymbolKey(document) }
+            }
+        }
+
+        if (pasteOnTap == true) {
+            (ROW_LAYOUT_FILES + COLUMN_LAYOUT_FILES + NUMBER_LAYOUT_FILES + SPLIT_NUMBER_LAYOUT_FILES + TWELVE_KEY_LAYOUT_FILES)
+                .forEach { path ->
+                    document(path).use { document ->
+                        document.keyViews(KEY_VIEW_ID).forEach { it.setAttribute("android:id", PASTE_VIEW_ID) }
+                    }
+                }
+        }
+
         KEY_DEFINITION_FILES.forEach { path ->
-            document(path).use { document -> addKeyDefinition(document, path) }
+            document(path).use { document -> addKeyDefinitions(document, path) }
+        }
+        document(JAPANESE_QWERTY_MAPPING_FILE).use { document ->
+            mapSymbolKeyOutsideTriState(document, JAPANESE_QWERTY_MAPPING_FILE)
         }
         KEY_MAPPING_FILES.forEach { path ->
             document(path).use { document -> addKeyMapping(document, path) }
@@ -144,7 +202,7 @@ val clipboardKeyPatch = resourcePatch(
         document(PASSWORD_KEYBOARD_DEFINITION_FILE).use { document ->
             // Beside the arrow keys, which the other patch mapped in the branch for phones.
             document.elements("mapping").filter { it.getAttribute("view_id") == LEFT_ARROW_VIEW_ID }.forEach { arrow ->
-                arrow.parentNode.insertBefore(newMapping(document), arrow.nextSibling)
+                insertMappingsAfter(document, arrow)
             }
         }
     }
@@ -297,9 +355,53 @@ private fun addKeyBetweenArrows(document: Document, path: String) {
 }
 
 /**
- * Defines the clipboard key next to each definition of the left arrow key.
+ * Where the symbol key is right before the clipboard key (the Japanese QWERTY keyboard: あa, the symbol key, the
+ * clipboard key, the comma key), the clipboard key takes the width of the symbol key, whose place becomes
+ * [SYMBOL_SLOT_VIEW_ID]: gone in the tri-state mode, "?123" otherwise.
  */
-private fun addKeyDefinition(document: Document, path: String) {
+private fun replaceSymbolKey(document: Document) {
+    val key = document.keyViews(KEY_VIEW_ID).singleOrNull() ?: return
+    val symbol = key.previousElement()?.takeIf { it.getAttribute("android:id") == SYMBOL_VIEW_ID } ?: return
+    val keyWeight = key.weight() ?: return
+    val symbolWeight = symbol.weight() ?: return
+
+    key.setAttribute("android:layout_weight", formatWeight(keyWeight + symbolWeight))
+    symbol.setAttribute("android:id", SYMBOL_SLOT_VIEW_ID)
+    symbol.setAttribute("android:visibility", "gone")
+}
+
+/**
+ * Maps the key the definition puts on the symbol key by default ("?123") to [SYMBOL_SLOT_VIEW_ID] too, outside the
+ * tri-state mode. Layouts without that view (the option off) ignore it.
+ */
+private fun mapSymbolKeyOutsideTriState(document: Document, path: String) {
+    val framework = document.documentElement
+    val defaultMapping = framework.childElements().filter { it.tagName == "key_mapping" && !it.hasAttribute("state") }
+        .flatMap { it.childElements() }
+        .singleOrNull { it.tagName == "mapping" && it.getAttribute("view_id") == SYMBOL_VIEW_ID }
+        ?: throw PatchException("Could not find the default mapping of the symbol key in $path")
+
+    framework.appendChild(
+        document.createElement("ifnot").apply {
+            setAttribute("japanese_use_tri_state_mode", "true")
+            appendChild(
+                document.createElement("key_mapping").apply {
+                    appendChild(
+                        document.createElement("mapping").apply {
+                            setAttribute("key_id", defaultMapping.getAttribute("key_id"))
+                            setAttribute("view_id", SYMBOL_SLOT_VIEW_ID)
+                        },
+                    )
+                },
+            )
+        },
+    )
+}
+
+/**
+ * Defines the clipboard key and the paste key next to each definition of the left arrow key.
+ */
+private fun addKeyDefinitions(document: Document, path: String) {
     restoreQuestionMarks(document)
 
     val arrows = document.elements("softkey").filter { it.getAttribute("id") == LEFT_ARROW_KEY_ID }
@@ -311,15 +413,14 @@ private fun addKeyDefinition(document: Document, path: String) {
         val iconLocation = arrow.childElements().firstOrNull { it.tagName == "icon" }
             ?.getAttribute("location")?.takeIf { it.isNotEmpty() } ?: DEFAULT_ICON_LOCATION
 
-        val key = document.createElement("softkey").apply {
-            setAttribute("id", KEY_ID)
+        fun key(id: String, title: String, vararg action: Pair<String, String>) = document.createElement("softkey").apply {
+            setAttribute("id", id)
             // The layout of an icon key, the same as the arrow key.
             setAttribute("layout", arrow.getAttribute("layout"))
-            setAttribute("content_description", CLIPBOARD_TITLE)
+            setAttribute("content_description", title)
             appendChild(
                 document.createElement("action").apply {
-                    setAttribute("keycode", "SWITCH_KEYBOARD")
-                    setAttribute("data", CLIPBOARD_KEYBOARD)
+                    action.forEach { (name, value) -> setAttribute(name, value) }
                     setAttribute("type", "PRESS")
                 },
             )
@@ -330,17 +431,31 @@ private fun addKeyDefinition(document: Document, path: String) {
                 },
             )
         }
-        arrow.parentNode.insertBefore(key, arrow.nextSibling)
+
+        val next = arrow.nextSibling
+        arrow.parentNode.insertBefore(
+            key(KEY_ID, CLIPBOARD_TITLE, "keycode" to "SWITCH_KEYBOARD", "data" to CLIPBOARD_KEYBOARD),
+            next,
+        )
+        arrow.parentNode.insertBefore(key(PASTE_ID, PASTE_TITLE, "keycode" to PASTE_KEY_CODE.toString()), next)
     }
 }
 
-private fun newMapping(document: Document) = document.createElement("mapping").apply {
-    setAttribute("key_id", KEY_ID)
-    setAttribute("view_id", KEY_VIEW_ID)
+private fun newMappings(document: Document) = listOf(KEY_ID to KEY_VIEW_ID, PASTE_ID to PASTE_VIEW_ID).map { (key, view) ->
+    document.createElement("mapping").apply {
+        setAttribute("key_id", key)
+        setAttribute("view_id", view)
+    }
+}
+
+/** A mapping to a view that the layout does not have is left alone, so both keys are mapped everywhere. */
+private fun insertMappingsAfter(document: Document, arrow: Element) {
+    val next = arrow.nextSibling
+    newMappings(document).forEach { arrow.parentNode.insertBefore(it, next) }
 }
 
 /**
- * Maps the clipboard key next to each mapping of the left arrow key.
+ * Maps the clipboard key and the paste key next to each mapping of the left arrow key.
  */
 private fun addKeyMapping(document: Document, path: String) {
     val arrows = document.elements("mapping").filter { it.getAttribute("view_id") == LEFT_ARROW_VIEW_ID }
@@ -348,7 +463,7 @@ private fun addKeyMapping(document: Document, path: String) {
         throw PatchException("Could not find the left arrow key mapping in $path")
     }
 
-    arrows.forEach { arrow -> arrow.parentNode.insertBefore(newMapping(document), arrow.nextSibling) }
+    arrows.forEach { arrow -> insertMappingsAfter(document, arrow) }
 }
 
 /**
@@ -362,7 +477,7 @@ private fun addKeyMappingToNumberBodies(document: Document, path: String) {
 
     bodies.forEach { body ->
         body.appendChild(
-            document.createElement("key_mapping").apply { appendChild(newMapping(document)) },
+            document.createElement("key_mapping").apply { newMappings(document).forEach { appendChild(it) } },
         )
     }
 }
